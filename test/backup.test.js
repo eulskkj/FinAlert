@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateBackup,makeBackup,csvPayments} from '../src/core/backup.js';
+const data=()=>({compromissos:[{id:'c',nome:'Claro',valor:3390,categoria:'telefonia',recorrencia:'mensal',inicio:'2026-12-20',ativo:true}],ocorrencias:[{id:'o',compromissoId:'c',seq:0,valor:3390,vencimento:'2026-12-20'}],pagamentos:[{id:'p',ocorrenciaId:'o',valor:3390,data:'2026-12-16'}]});
+test('backup aceita dados válidos',()=>{const d=data();assert.deepEqual(validateBackup(makeBackup(d)),d)});
+test('backup rejeita referência inexistente',()=>{const d=data();d.pagamentos[0].ocorrenciaId='x';assert.throws(()=>validateBackup(makeBackup(d)))});
+test('backup rejeita ocorrências duplicadas',()=>{const d=data();d.ocorrencias.push({...d.ocorrencias[0],id:'o2'});assert.throws(()=>validateBackup(makeBackup(d)))});
+test('backup rejeita compromisso inválido',()=>{const d=data();d.compromissos[0].nome=' ';assert.throws(()=>validateBackup(makeBackup(d)))});
+test('CSV protege fórmulas e usa centavos',()=>{const csv=csvPayments([{nome:'=1+1',vencimento:'2026-12-20',pagamentos:data().pagamentos}]);assert.ok(csv.includes("'=1+1"));assert.ok(csv.includes('33,90'))});
+test('backup bloqueia pagamento acima do valor fixo',()=>{const d=data();d.pagamentos[0].valor=4000;assert.throws(()=>validateBackup(makeBackup(d)));});
+test('backup bloqueia pagamento de ocorrência cancelada',()=>{const d=data();d.ocorrencias[0].cancelada=true;assert.throws(()=>validateBackup(makeBackup(d)));});
+test('backup bloqueia pagamento em data futura',()=>{const d=data();d.pagamentos[0].data='9999-01-01';assert.throws(()=>validateBackup(makeBackup(d)));});
+test('categoria personalizada válida é preservada no backup',()=>{const d=data();d.compromissos[0].categoria='custom:Transporte';assert.deepEqual(validateBackup(makeBackup(d)),d);d.compromissos[0].categoria='custom:<script>';assert.throws(()=>validateBackup(makeBackup(d)));});
