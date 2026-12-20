@@ -2,23 +2,34 @@ import { saveState } from './repository.js';
 import express from 'express';
 import mysql from 'mysql2/promise';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { emailValid,passwordValid,hashPassword,verifyPassword,newToken,hashToken,sessionToken,originAllowed } from './security.js';
 import { validateBackup,makeBackup } from '../src/core/backup.js';
 import { emptyData } from '../src/core/cloud.js';
-const origin=process.env.APP_ORIGIN||'http://localhost:5173';
+// TiDB Cloud: nenhuma dependência de um MySQL local.
+const hosted = process.env.RENDER === 'true';
+const origin = process.env.RENDER_EXTERNAL_URL || process.env.APP_ORIGIN || 'http://localhost:5173';
+if (hosted && !origin.startsWith('https:')) {
+    throw new Error('Configure uma origem HTTPS para o FinAlert no Render.');
+}
+for (const name of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
+    if (!process.env[name]) throw new Error('Variável de ambiente obrigatória ausente: ' + name);
+}
 const pool = mysql.createPool({
-    host: process.env.DB_HOST || 'localhost',
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || 'finalert_app',
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT),
+    user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || 'finalert',
+    database: process.env.DB_NAME,
     connectionLimit: 5,
     timezone: 'Z',
-    allowPublicKeyRetrieval: true
+    ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true, verifyIdentity: true }
 });
 const app=express(); app.disable('x-powered-by');
+if (hosted) app.set('trust proxy', 1);
 app.use((req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});if(!['GET','HEAD'].includes(req.method)&&!originAllowed(req.get('origin'),origin))return res.status(403).json({message:'Origem não autorizada.'});next();});
 app.use(express.json({limit:'2mb'}));
+app.get('/health', (_req,res)=>res.json({ok:true}));
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:origin.startsWith('https:'),path:'/api',maxAge:7*86400000};
 const attempts=new Map();
@@ -45,5 +56,12 @@ app.post('/api/recovery-code',throttle,wrap(async(req,res)=>{
 app.get('/api/session',(req,res)=>res.json({user:req.user}));
 app.get('/api/state',wrap(async(req,res)=>{const [rows]=await pool.execute('SELECT data,revision FROM financial_state WHERE user_id=?',[req.user.id]);const row=rows[0];res.json(row?{data:typeof row.data==='string'?JSON.parse(row.data):row.data,revision:row.revision}:{data:emptyData(),revision:null});}));
 app.put('/api/state',wrap(async(req,res)=>{const {data,revision}=req.body||{};if(revision!==null&&(!Number.isInteger(revision)||revision<1||revision>=4294967295))return res.status(400).json({message:'Revisão inválida.'});try{validateBackup(makeBackup(data));}catch(e){return res.status(400).json({message:e.message});}let saved;try{saved=await saveState(pool,req.user.id,data,revision);}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Conflito de sincronização.'});throw e;}if(!saved)return res.status(409).json({message:'Conflito de sincronização.'});res.json({data,revision:revision===null?1:revision+1});}));
+app.use('/api', (_req,res)=>res.status(404).json({message:'Rota não encontrada.'}));
+app.use(express.static(fileURLToPath(new URL('../dist/', import.meta.url))));
 app.use((err,req,res,next)=>{console.error(err.code||err.type||'Erro interno');res.status(err.status===413?413:err.status===400?400:500).json({message:err.status===413?'Dados excedem o limite.':err.status===400?'Requisição inválida.':err.code==='ER_NO_SUCH_TABLE'?'Tabela ausente no MySQL. Importe database/schema.sql novamente sem apagar o banco.':err.code==='ER_BAD_FIELD_ERROR'?'Estrutura do banco desatualizada. Confira database/schema.sql.':'Erro no servidor. Confira o terminal da API e a configuração do MySQL.'});});
-await pool.query('SELECT 1');app.listen(Number(process.env.API_PORT||3001),'127.0.0.1',()=>console.log('FinAlert API local ativa.'));
+await pool.query('SELECT 1');
+const port = Number(process.env.PORT || process.env.API_PORT || 3001);
+app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () => {
+    console.log('FinAlert ativo na porta ' + port + ' com conexão TLS ao banco na nuvem.');
+});
+
