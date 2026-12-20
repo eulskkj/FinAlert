@@ -1,6 +1,9 @@
-# FinAlert 0.8.2 — Notificações Web Push
+# FinAlert 0.8.3 — Notificações Web Push
 
 Organizador de compromissos financeiros sem integração bancária. PWA com Node.js/Express, Vite, TiDB (compatível com MySQL) e Render.
+
+## Atualização da versão 0.8.2 para 0.8.3
+A exclusão de compromissos recorrentes permite escolher somente a ocorrência ou todas as ocorrências. Excluir todas remove os registros sem pagamento (anteriores e futuros) e impede nova geração da série. Registros com pagamento parcial ou integral permanecem no histórico; se houver pagamentos, o compromisso fica inativo. Não há alteração no banco, agendador ou nas chaves.
 
 ## Atualização da versão 0.8.1 para 0.8.2
 Extraia os arquivos da atualização, preserve o banco e todas as variáveis existentes e publique no GitHub. Nenhuma migração é necessária. Ajustes não exibe mais a área técnica de sincronização; a cópia de segurança continua disponível em Minha conta e os avisos de falha aparecem apenas quando necessário.
@@ -63,4 +66,4 @@ Use o .env com o TiDB, nunca um banco local sem TLS. `npm run api` e `npm run de
 A autenticação usa scrypt, sessões HttpOnly e validação de origem. Dados financeiros ficam no banco; o frontend guarda os dados autenticados em memória na sessão. Exporte um backup antes de fechar a aba com mudanças não sincronizadas. Não há e-mail de recuperação: gere um código único em Ajustes e guarde-o.
 
 ## Validação desta versão
-62 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.
+68 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.

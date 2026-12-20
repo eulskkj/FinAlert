@@ -44,7 +44,8 @@ import { loadAll, upsert, addOccurrences, removeWhere, newId, restoreAll, setSco
 import { CATEGORIES, categoryOptions, customCategory, categoryValid, catOf, fmtBRL, fmtDate, fromCents, toCents, todayISO, daysBetween, getStatus, summarize, byCategory, upcoming, inMonth, monthLabel, monthShort, shiftMonth, fieldErrors, validDate } from './core/finance.js';
 import { addDays, horizonFor, missingOccurrences, isDuplicateCommitment, withCommitment } from './core/recurrence.js';
 import { buildItems, forecast, calendarGrid, paymentError, snapshot, canDeleteOccurrence, editableOccurrence } from './core/ledger.js';
-import { card, empty, esc, itemRow, formHtml, payFormHtml } from './ui/components.js';
+import { deleteCommitment } from './core/deletion.js';
+import { card, empty, esc, itemRow, formHtml, payFormHtml, deleteHtml } from './ui/components.js';
 
 const state = { view: 'dash', ym: todayISO().slice(0, 7), filter: 'todos', query: '', category: '', sel: todayISO(), raw: {}, items: [], busy: false };
 const $ = (s) => document.querySelector(s);
@@ -107,7 +108,7 @@ function histHtml() {
 
 const theme = () => localStorage.getItem('finalert:theme') || 'auto';
 function applyTheme() { document.documentElement.dataset.theme = theme(); }
-function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}${pushHtml(esc)}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><small>FinAlert · v0.8.2</small>`; }
+function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}${pushHtml(esc)}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><small>FinAlert · v0.8.3</small>`; }
 function download(name, content, type) { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 let toastTimer;
 function toast(message) { let el=$('#toast'); if(!el){el=document.createElement('div'); el.id='toast'; el.setAttribute('role','status'); document.body.append(el);} el.textContent=message; el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,3000); }
@@ -184,17 +185,23 @@ async function savePayment(form) {
   return '';
 }
 
-async function removeItem(item) {
-  if (!canDeleteOccurrence(item, state.raw.pagamentos)) { alert('Esta conta possui pagamentos. Para preservar o histórico, desfaça-os explicitamente antes de excluir.'); return; }
-  const c = state.raw.compromissos.find((x) => x.id === item.compromissoId);
-  if (c.recorrencia === 'unica') {
-    if (!confirm(`Excluir "${item.nome}"?`)) return;
-    await removeWhere('ocorrencias', (o) => o.compromissoId === c.id);
-    await removeWhere('compromissos', (x) => x.id === c.id);
-  } else { // recorrente: marca só esta ocorrência como cancelada (evita ser recriada)
-    if (!confirm(`Excluir apenas a ocorrência de ${fmtDate(item.vencimento)}?`)) return;
-    await upsert('ocorrencias', { ...state.raw.ocorrencias.find((o) => o.id === item.id), cancelada: true });
-  }
+function openDelete(item) {
+  if(!item)return;
+  const c=state.raw.compromissos.find(x=>x.id===item.compromissoId);
+  if(!c)return;
+  const paid=new Set(state.raw.pagamentos.map(p=>p.ocorrenciaId));
+  const count=state.raw.ocorrencias.filter(o=>o.compromissoId===c.id&&paid.has(o.id)).length;
+  $('#dlg').innerHTML=deleteHtml(item,c,count);
+  $('#dlg').showModal();
+}
+async function removeItem(item, mode) {
+  if(!item)throw Error('Conta indisponível.');
+  const next=deleteCommitment(await loadAll(),item.id,mode);
+  restoreAll(validateBackup(makeBackup(next)));
+  $('#dlg').close();
+  await load();
+  const keptHistory=mode==='all'&&next.compromissos.some(c=>c.id===item.compromissoId);
+  toast(unsynced?'Não foi possível salvar a exclusão. Tente novamente.':keptHistory?'Repetição encerrada. Histórico preservado.':mode==='all'?'Compromisso excluído.':'Conta excluída.');
 }
 
 async function endRecurrence(id) {
@@ -223,6 +230,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'new') return openForm();
   if (act === 'edit') return openForm(id);
   if (act === 'pay') return openPay(item);
+  if (act === 'del') return openDelete(item);
   if (act === 'close') return $('#dlg').close();
   state.busy = true;
   try {
@@ -240,7 +248,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'prev' || act === 'next') state.ym = shiftMonth(state.ym, act === 'next' ? 1 : -1);
   else if (act === 'undo' && confirm('Desfazer o último pagamento?')) await removeWhere('pagamentos', (p) => p.id === item.pagamentos[item.pagamentos.length - 1].id);
   else if (act === 'delpay' && confirm('Desfazer este pagamento?')) await removeWhere('pagamentos', (p) => p.id === id);
-  else if (act === 'del') await removeItem(item);
+  else if (act === 'delete-single' || act === 'delete-all') {await removeItem(item,act==='delete-all'?'all':'single');return;}
   else if (act === 'end') await endRecurrence(id);
   await load();
   } catch (err) { console.error(err); alert('Não foi possível concluir a operação.'); } finally { state.busy = false; }

@@ -28,6 +28,19 @@ export function itemRow(i, today) {
     </div></li>`;
 }
 
+export function deleteHtml(item, commitment, protectedCount) {
+  const recurring=commitment.recorrencia!=='unica';
+  const singleProtected=!!item.pagamentos.length;
+  return `<div class="sheet"><h2>Excluir compromisso</h2><p><strong>${esc(item.nome)}</strong> · ${fmtDate(item.vencimento)}</p>
+    ${recurring?`<p>Esta conta se repete. O que você quer excluir?</p>
+      <div class="settings-actions">${singleProtected?'':`<button class="danger" data-act="delete-single" data-id="${esc(item.id)}">Somente esta conta</button>`}<button class="danger" data-act="delete-all" data-id="${esc(item.id)}">Todas as ocorrências</button></div>
+      <p><small>${protectedCount?'Todos os registros sem pagamento serão removidos. As contas com pagamentos e seu histórico serão preservados.':'Excluir todas as ocorrências remove as contas anteriores e futuras e encerra a repetição.'}</small></p>
+      ${singleProtected?'<p><small>Esta ocorrência possui pagamento e não pode ser excluída individualmente.</small></p>':''}`
+      :singleProtected?'<p>Esta conta possui pagamentos registrados. Para excluí-la, desfaça os pagamentos primeiro.</p>':`<p>Deseja excluir esta conta?</p><button class="danger" data-act="delete-single" data-id="${esc(item.id)}">Excluir conta</button>`}
+    <div class="settings-actions"><button data-act="close">Cancelar</button></div>
+    </div>`;
+}
+
 // c: compromisso (vencimento = primeiro vencimento). locked: recorrência/datas/parcelas não editáveis.
 export function formHtml(c = {}, today, locked = false, categories = CATEGORIES) {
   const lk = locked ? 'disabled' : '';
