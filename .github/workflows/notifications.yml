@@ -1,8 +1,9 @@
 name: Lembretes do FinAlert
 on:
   schedule:
-    - cron: '17 11-23 * * *'
-    - cron: '17 0 * * *'
+    # Verificação a cada hora e em intervalos de 15 minutos perto da meia-noite de Brasília.
+    - cron: '17 * * * *'
+    - cron: '2,32,47 3 * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:

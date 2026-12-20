@@ -1,4 +1,4 @@
-import { installSchedule, installNotificationApi } from './notifications.js';
+import { installSchedule, installNotificationApi, notifyAfterSave } from './notifications.js';
 import { saveState } from './repository.js';
 import express from 'express';
 import mysql from 'mysql2/promise';
@@ -58,7 +58,7 @@ app.post('/api/recovery-code',throttle,wrap(async(req,res)=>{
 }));
 app.get('/api/session',(req,res)=>res.json({user:req.user}));
 app.get('/api/state',wrap(async(req,res)=>{const [rows]=await pool.execute('SELECT data,revision FROM financial_state WHERE user_id=?',[req.user.id]);const row=rows[0];res.json(row?{data:typeof row.data==='string'?JSON.parse(row.data):row.data,revision:row.revision}:{data:emptyData(),revision:null});}));
-app.put('/api/state',wrap(async(req,res)=>{const {data,revision}=req.body||{};if(revision!==null&&(!Number.isInteger(revision)||revision<1||revision>=4294967295))return res.status(400).json({message:'Revisão inválida.'});try{validateBackup(makeBackup(data));}catch(e){return res.status(400).json({message:e.message});}let saved;try{saved=await saveState(pool,req.user.id,data,revision);}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Conflito de sincronização.'});throw e;}if(!saved)return res.status(409).json({message:'Conflito de sincronização.'});res.json({data,revision:revision===null?1:revision+1});}));
+app.put('/api/state',wrap(async(req,res)=>{const {data,revision}=req.body||{};if(revision!==null&&(!Number.isInteger(revision)||revision<1||revision>=4294967295))return res.status(400).json({message:'Revisão inválida.'});try{validateBackup(makeBackup(data));}catch(e){return res.status(400).json({message:e.message});}let saved;try{saved=await saveState(pool,req.user.id,data,revision);}catch(e){if(e.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Conflito de sincronização.'});throw e;}if(!saved)return res.status(409).json({message:'Conflito de sincronização.'});res.json({data,revision:revision===null?1:revision+1});notifyAfterSave(pool,req.user.id);}));
 app.use('/api', (_req,res)=>res.status(404).json({message:'Rota não encontrada.'}));
 app.use(express.static(fileURLToPath(new URL('../dist/', import.meta.url))));
 app.use((err,req,res,next)=>{console.error(err.code||err.type||'Erro interno');res.status(err.status===413?413:err.status===400?400:500).json({message:err.status===413?'Dados excedem o limite.':err.status===400?'Requisição inválida.':err.code==='ER_NO_SUCH_TABLE'?'Tabela ausente no MySQL. Importe database/schema.sql novamente sem apagar o banco.':err.code==='ER_BAD_FIELD_ERROR'?'Estrutura do banco desatualizada. Confira database/schema.sql.':'Erro no servidor. Confira o terminal da API e a configuração do MySQL.'});});

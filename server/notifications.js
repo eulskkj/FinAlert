@@ -1,6 +1,6 @@
 import webpush from 'web-push';
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { defaults, preferences, clock, alerts, message } from './notification-rules.js';
+import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
+import { defaults, preferences, clock, eligibleAlerts, message } from './notification-rules.js';
 const hash = s=>createHash('sha256').update(s).digest('hex');
 const json = value=>typeof value==='string'?JSON.parse(value):value;
 const env = process.env;
@@ -35,31 +35,61 @@ async function send(sub,payload){
   if(!allowedEndpoint(sub?.endpoint)) throw Error('Endpoint inválido.');
   await webpush.sendNotification(sub,JSON.stringify(payload),{TTL:7200,urgency:'normal',timeout:10000});
 }
+// Uma reserva temporária impede que o agendador e um cadastro concorrente
+// emitam o mesmo aviso. Se o processo cair, a reserva expira após 15 minutos.
+async function claim(pool,id,key,token){
+  try{
+    await pool.execute('INSERT INTO push_event_deliveries(subscription_id,event_key,claim_token,claimed_at) VALUES(?,?,?,UTC_TIMESTAMP())',[id,key,token]);
+    return true;
+  }catch(e){
+    if(e.code!=='ER_DUP_ENTRY')throw e;
+    const [r]=await pool.execute('UPDATE push_event_deliveries SET claim_token=?,claimed_at=UTC_TIMESTAMP() WHERE subscription_id=? AND event_key=? AND sent_at IS NULL AND claimed_at < DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE)',[token,id,key]);
+    return r.affectedRows===1;
+  }
+}
+export async function runNotificationCheck(pool,{userId=null,deliver=send,now=clock}={}){
+  const current=now(),stats={sent:0,failed:0,skipped:0};
+  const sql='SELECT s.id,s.subscription,s.preferences,f.data FROM push_subscriptions s JOIN financial_state f ON f.user_id=s.user_id';
+  const [rows]=userId?await pool.execute(sql+' WHERE s.user_id=?',[userId]):await pool.query(sql);
+  for(const row of rows){
+    const token=randomUUID();
+    const claimed=[];
+    let accepted=false;
+    try{
+      const p=preferences(json(row.preferences));
+      const events=eligibleAlerts(json(row.data),current,p);
+      for(const event of events){
+        const key=hash(event.key);
+        if(await claim(pool,row.id,key,token))claimed.push({...event,eventKey:key});
+      }
+      if(!claimed.length){stats.skipped++;continue;}
+      // Um resumo dos NOVOS avisos, sem substituir as notificações anteriores.
+      const tag='finalert-'+hash(claimed.map(e=>e.eventKey).sort().join(':')).slice(0,24);
+      await deliver(subscription(json(row.subscription)),message(claimed,p.details,tag));
+      accepted=true;
+      await pool.execute('UPDATE push_event_deliveries SET sent_at=UTC_TIMESTAMP() WHERE subscription_id=? AND claim_token=? AND sent_at IS NULL',[row.id,token]);
+      stats.sent++;
+    }catch(e){
+      if(e.statusCode===404||e.statusCode===410)await pool.execute('DELETE FROM push_subscriptions WHERE id=?',[row.id]);
+      else if(claimed.length&&!accepted)await pool.execute('DELETE FROM push_event_deliveries WHERE subscription_id=? AND claim_token=? AND sent_at IS NULL',[row.id,token]);
+      // Se o push foi aceito mas a confirmação no banco falhou, a reserva
+      // permanece. Uma tentativa posterior pode repetir esse envio raro.
+      stats.failed++;
+    }
+  }
+  return stats;
+}
+export function notifyAfterSave(pool,userId){
+  if(!configured)return;
+  // Não atrasa a resposta do cadastro. O agendador também fará novas
+  // tentativas, por isso o aviso não depende de a página ficar aberta.
+  void runNotificationCheck(pool,{userId}).catch(()=>console.error('Falha na verificação de notificações após salvar.'));
+}
 export function installSchedule(app,pool,{ready=configured,deliver=send,now=clock}={}){
   app.post('/internal/notifications/run',wrap(async(req,res)=>{
     if(!authorized(req))return res.sendStatus(401);
     if(!ready)return res.status(503).json({message:'Web Push não configurado.'});
-    const current=now(), stats={sent:0,failed:0,skipped:0};
-    const [rows]=await pool.query('SELECT s.id,s.subscription,s.preferences,f.data FROM push_subscriptions s JOIN financial_state f ON f.user_id=s.user_id');
-    for(const row of rows){
-      let claimed=false;
-      try{
-        const p=preferences(json(row.preferences));
-        if(current.hour<p.hour){stats.skipped++;continue;}
-        const events=alerts(json(row.data),current.day,p);
-        if(!events.length){stats.skipped++;continue;}
-        try{await pool.execute('INSERT INTO push_deliveries(subscription_id,delivery_day) VALUES(?,?)',[row.id,current.day]);claimed=true;}
-        catch(e){if(e.code==='ER_DUP_ENTRY'){stats.skipped++;continue;}throw e;}
-        await deliver(subscription(json(row.subscription)),message(events,p.details));
-        stats.sent++;
-      }catch(e){
-        if(e.statusCode===404||e.statusCode===410)await pool.execute('DELETE FROM push_subscriptions WHERE id=?',[row.id]);
-        else if(claimed)await pool.execute('DELETE FROM push_deliveries WHERE subscription_id=? AND delivery_day=?',[row.id,current.day]);
-        stats.failed++;
-      }
-    }
-    await pool.execute('DELETE FROM push_deliveries WHERE delivery_day < DATE_SUB(UTC_DATE(), INTERVAL 45 DAY)');
-    res.json(stats);
+    res.json(await runNotificationCheck(pool,{deliver,now}));
   }));
 }
 export function installNotificationApi(app,pool){
@@ -81,6 +111,7 @@ export function installNotificationApi(app,pool){
     }
     await pool.execute('INSERT INTO push_subscriptions(id,user_id,subscription,preferences) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE subscription=IF(user_id=VALUES(user_id),VALUES(subscription),subscription),preferences=IF(user_id=VALUES(user_id),VALUES(preferences),preferences)',[id,req.user.id,JSON.stringify(sub),JSON.stringify(p)]);
     res.json({active:true,preferences:p});
+    notifyAfterSave(pool,req.user.id);
   }));
   app.post('/api/notifications/disable',wrap(async(req,res)=>{
     if(!allowedEndpoint(req.body?.endpoint))return res.status(400).json({message:'Inscrição inválida.'});

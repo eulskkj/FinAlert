@@ -27,15 +27,27 @@ export function alerts(data, day, prefs) {
   const out=[];
   for(const item of items){
     if(item.pago) continue;
-    if(prefs.closing && item.fechamento===day) out.push({kind:'Fechamento previsto',name:item.nome});
-    if(prefs.upcoming && item.vencimento===addDays(day,prefs.lead)) out.push({kind:'Vence em '+prefs.lead+' dia(s)',name:item.nome});
-    if(prefs.due && item.vencimento===day) out.push({kind:'Vence hoje',name:item.nome});
-    if(prefs.overdue && item.vencimento===addDays(day,-1)) out.push({kind:'Venceu ontem',name:item.nome});
+    // A chave usa compromisso + parcela, e não o ID temporário das ocorrências
+    // calculadas no servidor. Uma conta nova não herda o envio de outra.
+    const add=(type,kind,date)=>out.push({
+      type,kind,name:item.nome,
+      key:JSON.stringify([item.compromissoId,item.seq,type,item.vencimento,date])
+    });
+    if(prefs.closing && item.fechamento===day) add('closing','Fechamento previsto',item.fechamento);
+    if(prefs.upcoming && item.vencimento===addDays(day,prefs.lead)) add('upcoming','Vence em '+prefs.lead+' dia(s)',item.vencimento);
+    if(prefs.due && item.vencimento===day) add('due','Vence hoje',item.vencimento);
+    if(prefs.overdue && item.vencimento<day) add('overdue','Conta atrasada',item.vencimento);
   }
   return out;
 }
-export function message(events, details){
-  const title='FinAlert · '+events.length+(events.length===1?' lembrete':' lembretes');
-  const body=details ? events.slice(0,3).map(a=>a.kind+': '+a.name).join(' • ')+(events.length>3?' • e mais '+(events.length-3):'') : 'Você tem compromissos financeiros para conferir. Abra o FinAlert.';
-  return {title, body:body.slice(0,500), tag:'finalert-daily'};
+export function eligibleAlerts(data,current,prefs){
+  // Atrasos são urgentes, inclusive na virada do dia. Os demais respeitam
+  // o horário escolhido no dispositivo.
+  return alerts(data,current.day,prefs).filter(e=>e.type==='overdue'||current.hour>=prefs.hour);
+}
+export function message(events, details, tag='finalert'){
+  const late=events.every(e=>e.type==='overdue');
+  const title=late ? (events.length===1?'FinAlert · Conta atrasada':'FinAlert · '+events.length+' contas atrasadas') : 'FinAlert · '+events.length+(events.length===1?' lembrete':' lembretes');
+  const body=details ? events.slice(0,3).map(a=>a.kind+': '+a.name).join(' • ')+(events.length>3?' • e mais '+(events.length-3):'') : late?'Você tem pagamento(s) em atraso. Abra o FinAlert.':'Você tem compromissos financeiros para conferir. Abra o FinAlert.';
+  return {title, body:body.slice(0,500), tag};
 }

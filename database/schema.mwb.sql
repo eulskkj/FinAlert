@@ -1,4 +1,5 @@
-CREATE DATABASE IF NOT EXISTS finalert CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+-- 2. Estrutura principal: contas de usuario, sessoes, compromissos e pagamentos.
+-- Execute apos tidb.sql. Nao apaga dados existentes.
 USE finalert;
 CREATE TABLE IF NOT EXISTS users (
  id CHAR(36) PRIMARY KEY, email VARCHAR(254) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL,
@@ -13,9 +14,6 @@ CREATE TABLE IF NOT EXISTS financial_state (
  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
--- Crie um usuário dedicado, não utilize root no aplicativo. Exemplo (troque a senha):
--- CREATE USER 'finalert_app'@'localhost' IDENTIFIED BY 'SENHA_FORTE_AQUI';
--- GRANT SELECT, INSERT, UPDATE, DELETE ON finalert.* TO 'finalert_app'@'localhost';
 CREATE TABLE IF NOT EXISTS commitments (
  user_id CHAR(36) NOT NULL, id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  name VARCHAR(80) NOT NULL, amount BIGINT UNSIGNED NOT NULL, category VARCHAR(80) NOT NULL,
@@ -39,3 +37,4 @@ CREATE TABLE IF NOT EXISTS recovery_codes (
  user_id CHAR(36) PRIMARY KEY, code_hash CHAR(64) NOT NULL UNIQUE,
  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+

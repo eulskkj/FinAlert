@@ -1,10 +1,20 @@
-# FinAlert 0.8.0 — Notificações Web Push
+# FinAlert 0.8.1 — Notificações Web Push
 
 Organizador de compromissos financeiros sem integração bancária. PWA com Node.js/Express, Vite, TiDB (compatível com MySQL) e Render.
 
+## Atualização da versão 0.8.0 para 0.8.1
+1. Faça backup do banco e do app.
+2. Extraia o ZIP de atualização na pasta principal do seu repositório, substituindo os arquivos indicados.
+3. No Workbench (conexão FinAlert Cloud, usuário administrativo), execute `database/notifications-v081.sql` para criar a tabela push_event_deliveries. Não apague push_deliveries nem push_subscriptions.
+4. Preserve as chaves VAPID, segredo do agendador e todas as variáveis do Render e GitHub. Não é necessário reinstalar a PWA ou reativar as notificações.
+5. Execute `npm ci`, `npm test` e `npm run build`.
+6. Envie somente os arquivos desta atualização, inclusive .github, para o GitHub. Aguarde o Render ficar Live.
+7. Teste com uma conta já atrasada: salve, confirme a sincronização, confira a notificação. Cadastre outra conta atrasada no mesmo dia: deve gerar um novo aviso. Reexecutar o workflow não deve repetir avisos já enviados. 
+8. A primeira verificação da versão nova pode anunciar novamente contas em atraso já avisadas pela versão anterior, pois o registro anterior não discriminava cada compromisso.
+
 ## Atualizar a instalação online existente
 1. Faça backup pelo app e do banco. Extraia este ZIP na pasta principal do projeto, mantendo a pasta .git e o arquivo .env existentes. Não envie .env ao GitHub.
-2. No MySQL Workbench, conexão **FinAlert Cloud**, com usuário administrativo do TiDB, abra e execute `database/notifications.sql`. Ele cria duas tabelas sem apagar dados anteriores: push_subscriptions e push_deliveries. Execute antes de publicar o código. O usuário dedicado do app já tem permissões SELECT, INSERT, UPDATE e DELETE em finalert.*.
+2. No MySQL Workbench, conexão **FinAlert Cloud**, com usuário administrativo do TiDB, abra e execute `database/notifications.sql`. Ele cria push_subscriptions e push_deliveries. Execute também `database/notifications-v081.sql` para adicionar o controle por evento. Execute antes de publicar o código. O usuário dedicado do app já tem permissões SELECT, INSERT, UPDATE e DELETE em finalert.*.
 3. No terminal do projeto execute:
    ```sh
    npm ci
@@ -35,13 +45,13 @@ Organizador de compromissos financeiros sem integração bancária. PWA com Node
 
 ## Como funcionam os lembretes
 - Fechamento pela data **prevista cadastrada**, não pela fatura real de um banco.
-- Antecedência de 1, 2, 3, 5 ou 7 dias; vencimento no dia; atraso no dia seguinte; opções independentes.
-- Um resumo por dispositivo/dia, a partir do horário escolhido (08h–20h, Brasília), em vez de uma notificação por conta.
+- Antecedência de 1, 2, 3, 5 ou 7 dias; vencimento no dia; atraso assim que identificado; opções independentes.
+- Controle por compromisso, ocorrência e tipo de aviso; um novo compromisso pode gerar novo aviso no mesmo dia. Novos avisos de uma mesma verificação são agrupados. O horário escolhido (08h–20h, Brasília) vale para fechamento e vencimentos; atrasos não esperam esse horário, inclusive à meia-noite.
 - Contas pagas e ocorrências canceladas são ignoradas com base nos dados sincronizados. Pagamentos parciais não suprimem contas pendentes. Recorrências faltantes são calculadas para os avisos.
 - Por padrão, o resumo não revela nomes de contas nem valores na tela bloqueada. Mostrar nomes é opcional.
 - Sair da conta desativa a inscrição do dispositivo; redefinir a senha revoga inscrições da conta. O envio do teste é limitado a um por minuto por conta.
-- O agendador GitHub Actions verifica às xx:17 entre 08h e 21h de Brasília. Faz até três tentativas por execução para lidar com o despertar do Render. O endpoint exige o segredo em Authorization. Não há segredo na URL nem credenciais do banco no GitHub.
-- O banco registra um envio por dispositivo/dia; falhas confirmadas liberam uma tentativa posterior; a entrega exatamente uma vez não é garantida se a conexão cair após o serviço push aceitar um envio. O tag de notificação agrupa o resumo. Se a entrega falhar, a próxima execução tenta de novo no mesmo dia.
+- O salvamento sincronizado inicia verificação em segundo plano para o usuário. O agendador GitHub Actions verifica a cada hora (xx:17) e de 15 em 15 minutos na primeira hora do dia (00:02, 00:17, 00:32, 00:47, Brasília). Faz até três tentativas por execução para lidar com o despertar do Render. O endpoint exige o segredo em Authorization. Não há segredo na URL nem credenciais do banco no GitHub.
+- O banco registra um envio por dispositivo, compromisso, ocorrência e tipo de aviso. Reservas concorrentes evitam duplicações; uma reserva sem confirmação pode ser retomada após 15 minutos. Atrasos não enviados continuam elegíveis nos dias seguintes enquanto estiverem pendentes. Entrega exatamente uma vez não é garantida se a conexão cair após o serviço push aceitar um envio. Os registros de eventos permanecem enquanto a inscrição do dispositivo existir, para não reavisar dívidas antigas.
 - Web Push, Render Free e GitHub Actions não garantem horários exatos nem entrega. Jobs agendados podem atrasar ou ser descartados e, em repositório público, podem ser suspensos após 60 dias sem atividade. Repositórios privados consomem minutos da franquia. Acompanhe Actions e uso do Render. Não use como único lembrete para obrigações críticas.
 - Notificações não funcionam sem autorização, se o sistema bloquear, com chaves inválidas, inscrição expirada ou serviços indisponíveis. O teste confirma aceitação pelo serviço push; verifique a entrega no dispositivo.
 
@@ -50,4 +60,4 @@ Use o .env com o TiDB, nunca um banco local sem TLS. `npm run api` e `npm run de
 A autenticação usa scrypt, sessões HttpOnly e validação de origem. Dados financeiros ficam no banco; o frontend guarda os dados autenticados em memória na sessão. Exporte um backup antes de fechar a aba com mudanças não sincronizadas. Não há e-mail de recuperação: gere um código único em Ajustes e guarde-o.
 
 ## Validação desta versão
-55 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.
+59 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.
