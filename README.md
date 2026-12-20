@@ -1,11 +1,14 @@
-# FinAlert 0.8.1 — Notificações Web Push
+# FinAlert 0.8.2 — Notificações Web Push
 
 Organizador de compromissos financeiros sem integração bancária. PWA com Node.js/Express, Vite, TiDB (compatível com MySQL) e Render.
+
+## Atualização da versão 0.8.1 para 0.8.2
+Extraia os arquivos da atualização, preserve o banco e todas as variáveis existentes e publique no GitHub. Nenhuma migração é necessária. Ajustes não exibe mais a área técnica de sincronização; a cópia de segurança continua disponível em Minha conta e os avisos de falha aparecem apenas quando necessário.
 
 ## Atualização da versão 0.8.0 para 0.8.1
 1. Faça backup do banco e do app.
 2. Extraia o ZIP de atualização na pasta principal do seu repositório, substituindo os arquivos indicados.
-3. No Workbench (conexão FinAlert Cloud, usuário administrativo), execute `database/notifications-v081.sql` para criar a tabela push_event_deliveries. Não apague push_deliveries nem push_subscriptions.
+3. No Workbench (conexão FinAlert Cloud, usuário administrativo), execute o `database/notifications.sql` consolidado para criar a tabela push_event_deliveries. Não apague push_deliveries nem push_subscriptions.
 4. Preserve as chaves VAPID, segredo do agendador e todas as variáveis do Render e GitHub. Não é necessário reinstalar a PWA ou reativar as notificações.
 5. Execute `npm ci`, `npm test` e `npm run build`.
 6. Envie somente os arquivos desta atualização, inclusive .github, para o GitHub. Aguarde o Render ficar Live.
@@ -14,7 +17,7 @@ Organizador de compromissos financeiros sem integração bancária. PWA com Node
 
 ## Atualizar a instalação online existente
 1. Faça backup pelo app e do banco. Extraia este ZIP na pasta principal do projeto, mantendo a pasta .git e o arquivo .env existentes. Não envie .env ao GitHub.
-2. No MySQL Workbench, conexão **FinAlert Cloud**, com usuário administrativo do TiDB, abra e execute `database/notifications.sql`. Ele cria push_subscriptions e push_deliveries. Execute também `database/notifications-v081.sql` para adicionar o controle por evento. Execute antes de publicar o código. O usuário dedicado do app já tem permissões SELECT, INSERT, UPDATE e DELETE em finalert.*.
+2. No MySQL Workbench, conexão **FinAlert Cloud**, com usuário administrativo do TiDB, abra e execute `database/notifications.sql`. Ele cria push_subscriptions, push_deliveries (legado) e push_event_deliveries para controle por evento. Execute antes de publicar o código. O usuário dedicado do app já tem permissões SELECT, INSERT, UPDATE e DELETE em finalert.*.
 3. No terminal do projeto execute:
    ```sh
    npm ci
@@ -60,4 +63,4 @@ Use o .env com o TiDB, nunca um banco local sem TLS. `npm run api` e `npm run de
 A autenticação usa scrypt, sessões HttpOnly e validação de origem. Dados financeiros ficam no banco; o frontend guarda os dados autenticados em memória na sessão. Exporte um backup antes de fechar a aba com mudanças não sincronizadas. Não há e-mail de recuperação: gere um código único em Ajustes e guarde-o.
 
 ## Validação desta versão
-59 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.
+62 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.

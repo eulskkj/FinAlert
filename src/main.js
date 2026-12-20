@@ -8,6 +8,7 @@ let cloudMessage = '';
 let baselineMemory = null;
 let recoveryCode = '';
 let unsynced = false;
+let syncProblem = null;
 addEventListener('beforeunload',e=>{if(unsynced){e.preventDefault();e.returnValue='';}});
 const baselineKey = () => 'finalert:baseline:'+cloud.session.user.id;
 async function syncCloud() {
@@ -19,16 +20,23 @@ async function syncCloud() {
     const stored = baselineMemory ? JSON.stringify(baselineMemory) : localStorage.getItem(baselineKey());
     const baseline = stored ? JSON.parse(stored) : {data:emptyData(),revision:null};
     const decision = decide(local,baseline,remote.revision);
-    if (decision === 'conflict') throw Error('Conflito: há alterações em outro dispositivo. Exporte um backup antes de baixar a versão do MySQL.');
+    if (decision === 'conflict') throw Object.assign(Error('Alterações em outro dispositivo.'),{status:409});
     const result = decision === 'push' ? await cloud.write(validateBackup(makeBackup(local)),baseline.revision) : {data,revision:remote.revision};
     if (decision === 'pull' && canonical(local)!==canonical(result.data)) restoreAll(result.data);
     baselineMemory=result; clearLegacyAccount(cloud.session.user.id); localStorage.removeItem(baselineKey()); unsynced=false;
-    cloudMessage = 'Salvo no MySQL.';
+    syncProblem = null;
     return true;
-  } catch(e) { unsynced=true; cloudMessage = 'Não sincronizado: '+e.message; return false; }
+  } catch(e) { unsynced=true; syncProblem=e.status===409?'conflict':'connection'; return false; }
 }
 function cloudHtml(){
-  return `<section class="panel"><h2>Minha conta</h2><p>${esc(cloud.session.user.email||'Conta conectada')}</p><p role="status">${esc(cloudMessage)}</p><details ${recoveryCode?'open':''}><summary>Segurança e recuperação</summary><p>Gere um código de uso único e guarde fora do aplicativo. Gerar outro invalida o anterior.</p><form id="recovery-code-form"><label>Senha atual<input name="password" type="password" required autocomplete="current-password"></label><button>Gerar código</button></form>${recoveryCode?`<p role="status" class="recovery-code">${esc(recoveryCode)}</p>`:''}</details><div class="settings-actions"><button class="danger" data-act="logout">Sair da conta</button></div></section>`;
+  return `<section class="panel"><h2>Minha conta</h2><p>${esc(cloud.session.user.email||'Conta conectada')}</p>
+  <details ${recoveryCode||cloudMessage?'open':''}><summary>Segurança e recuperação</summary><p>Gere um código de recuperação e guarde-o em um lugar seguro. Gerar outro invalida o anterior.</p><form id="recovery-code-form"><label>Senha atual<input name="password" type="password" required autocomplete="current-password"></label><button>Gerar código</button></form>${cloudMessage?`<p role="status">${esc(cloudMessage)}</p>`:''}${recoveryCode?`<p role="status" class="recovery-code">${esc(recoveryCode)}</p>`:''}</details>
+  <details><summary>Cópia de segurança</summary><div class="settings-actions"><button data-act="backup">Salvar uma cópia</button><button data-act="restore">Restaurar uma cópia</button><button data-act="csv">Exportar pagamentos</button><input hidden id="backup-file" type="file" accept=".json,application/json"></div></details>
+  <div class="settings-actions"><button class="danger" data-act="logout">Sair da conta</button></div></section>`;
+}
+function saveWarningHtml(){
+  const conflict=syncProblem==='conflict';
+  return `<section class="panel" role="alert"><strong>${conflict?'Você tem alterações em outro dispositivo':'Não foi possível salvar suas alterações'}</strong><p>${conflict?'Salve uma cópia antes de carregar os dados da sua conta.':'Verifique sua conexão e tente novamente. Mantenha esta página aberta até salvar.'}</p><div class="settings-actions"><button data-act="sync">Tentar novamente</button><button data-act="backup">Salvar uma cópia</button>${conflict?'<button data-act="pull-cloud">Carregar dados da conta</button>':''}</div></section>`;
 }
 
 import { validateBackup, makeBackup, csvPayments } from './core/backup.js';
@@ -99,7 +107,7 @@ function histHtml() {
 
 const theme = () => localStorage.getItem('finalert:theme') || 'auto';
 function applyTheme() { document.documentElement.dataset.theme = theme(); }
-function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}${pushHtml(esc)}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><section class="panel"><h2>Dados e sincronização</h2><p role="status">${esc(cloudMessage)}</p><p>Seus dados são salvos no MySQL. Exporte um backup antes de restaurar dados ou fechar a aba com alterações pendentes.</p><div class="settings-actions"><button data-act="sync">Sincronizar agora</button><button data-act="pull-cloud">Baixar versão do MySQL</button><button data-act="backup">Exportar backup</button><button data-act="csv">Exportar pagamentos CSV</button><button data-act="restore">Restaurar backup</button><input hidden id="backup-file" type="file" accept=".json,application/json"></div></section><small>FinAlert · v0.8.1</small>`; }
+function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}${pushHtml(esc)}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><small>FinAlert · v0.8.2</small>`; }
 function download(name, content, type) { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 let toastTimer;
 function toast(message) { let el=$('#toast'); if(!el){el=document.createElement('div'); el.id='toast'; el.setAttribute('role','status'); document.body.append(el);} el.textContent=message; el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,3000); }
@@ -108,7 +116,7 @@ const NAV = [['dash', '▦', 'Painel'], ['list', '☰', 'Contas'], ['cal', '▣'
 const navHtml = () => `<nav><b class="brand">Fin<span>Alert</span></b>
   ${NAV.map(([k, i, l]) => `<button data-act="nav" data-id="${k}" class="${state.view === k ? 'on' : ''}" ${state.view===k?'aria-current="page"':''}><i>${i}</i>${l}</button>`).join('')}
   <button data-act="new" class="add"><i>＋</i>Novo</button></nav>`;
-const render = () => { if(!cloud?.session){ $('#app').innerHTML=authHtml(authMode,cloudMessage); return; } $('#app').innerHTML = navHtml() + `<main>${cloud?.session && cloudMessage.startsWith('Não sincronizado') ? `<p class="panel" role="status">${esc(cloudMessage)}</p>` : ''}${VIEWS[state.view]()}</main>`; };
+const render = () => { if(!cloud?.session){ $('#app').innerHTML=authHtml(authMode,cloudMessage); return; } $('#app').innerHTML = navHtml() + `<main>${unsynced ? saveWarningHtml() : ''}${VIEWS[state.view]()}</main>`; };
 
 // Carrega dados, gera ocorrências recorrentes que faltam (sem duplicar) e redesenha.
 async function load() {
@@ -219,15 +227,15 @@ document.addEventListener('click', async (e) => {
   state.busy = true;
   try {
   if(act==='push-test'||act==='push-disable'){try{await (act==='push-test'?testPush(cloud):disablePush(cloud));}catch(e){pushState.message=e.message;}render();return;}
-  if (act === 'sync') { await load(); return; }
+  if (act === 'sync') { await load(); if(!unsynced)toast('Alterações salvas.'); return; }
   if (act === 'pull-cloud') {
-    if (!confirm('Substituir a cópia local pela versão do MySQL? Exporte um backup primeiro.')) return;
+    if (!confirm('Descartar as alterações não salvas deste dispositivo e carregar os dados da sua conta? Salve uma cópia antes.')) return;
     const remote = await cloud.read(); restoreAll(validateBackup(makeBackup(remote.data))); baselineMemory=remote; await load(); return;
   }
   if (act === 'logout') {
-    await syncCloud(); if(unsynced){alert('Sincronização pendente. Exporte um backup e resolva o conflito antes de sair.');return;} if (!confirm('Sair da conta?')) return;
+    await syncCloud(); if(unsynced){alert('Há alterações que ainda não foram salvas. Tente novamente ou salve uma cópia antes de sair.');return;} if (!confirm('Sair da conta?')) return;
     try{await disablePush(cloud);}catch(e){alert('Não foi possível desativar as notificações deste dispositivo. Verifique a conexão.');return;} await cloud.logout(); cloudMessage = "Sessão encerrada.";
-    baselineMemory=null; recoveryCode=''; setScope(null); state.view='dash'; state.query='';state.category='';state.filter='todos';authMode='login'; await load(); return;
+    baselineMemory=null; recoveryCode=''; syncProblem=null; setScope(null); state.view='dash'; state.query='';state.category='';state.filter='todos';authMode='login'; await load(); return;
   }
   if (act === 'prev' || act === 'next') state.ym = shiftMonth(state.ym, act === 'next' ? 1 : -1);
   else if (act === 'undo' && confirm('Desfazer o último pagamento?')) await removeWhere('pagamentos', (p) => p.id === item.pagamentos[item.pagamentos.length - 1].id);
@@ -267,7 +275,7 @@ document.addEventListener('change', async (e) => {
   if(e.target.id==='backup-file'){
     if(state.busy)return; state.busy=true;
     const file=e.target.files[0]; if(!file){state.busy=false;return;}
-    try { if(file.size>10_000_000)throw Error('Arquivo muito grande.'); const data=validateBackup(JSON.parse(await file.text())); if(confirm('Substituir os dados atuais pelo backup? Exporte os dados atuais antes de continuar.')) {restoreAll(data); await load(); toast('Backup restaurado.');} } catch(err){alert('Não foi possível restaurar: '+err.message);} finally {e.target.value='';state.busy=false;} return;
+    try { if(file.size>10_000_000)throw Error('Arquivo muito grande.'); const data=validateBackup(JSON.parse(await file.text())); if(confirm('Substituir os dados atuais pelo backup? Exporte os dados atuais antes de continuar.')) {restoreAll(data); await load(); toast(unsynced?'A cópia foi carregada, mas ainda não foi salva.':'Dados restaurados.');} } catch(err){alert('Não foi possível restaurar: '+err.message);} finally {e.target.value='';state.busy=false;} return;
   }
 
   if(e.target.name==='categoria'&&e.target.form?.matches('#f')){const active=e.target.value==='__custom';$('#custom-category-box').hidden=!active;const field=e.target.form.elements.customCategory;field.disabled=!active;field.required=active;if(active)field.focus();}
@@ -301,7 +309,7 @@ document.addEventListener('submit', async (e) => {
     const submit=e.target.querySelector('[type=submit]');submit.disabled=true;submit.textContent='Aguarde…';
     try {
       const session=await (e.submitter?.value==='signup'?cloud.signup(fd.get('email'),fd.get('password')):cloud.login(fd.get('email'),fd.get('password')));
-      if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);await load();}else {cloudMessage='Não foi possível iniciar a sessão.';render();}
+      if(session){baselineMemory=null; cloudMessage=''; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);await load();}else {cloudMessage='Não foi possível iniciar a sessão.';render();}
     }catch(err){cloudMessage=err.message;render();}finally{state.busy=false;} return;
   }
   if (!cloud?.session || (f !== 'f' && f !== 'pf')) return;
@@ -317,13 +325,13 @@ document.addEventListener('submit', async (e) => {
     if (err) { if (typeof err === 'string') $('#err').textContent = err; else showErrors(e.target, err); return; }
     $('#dlg').close();
     await load();
-    toast(unsynced ? 'Não salvo no MySQL. '+cloudMessage+' Mantenha esta aba aberta e tente sincronizar em Ajustes.' : f === 'f' ? 'Compromisso salvo no MySQL.' : 'Pagamento registrado no MySQL.');
+    toast(unsynced ? 'Não foi possível salvar. Tente novamente.' : f === 'f' ? 'Compromisso salvo.' : 'Pagamento registrado.');
   } catch (err) { console.error(err); const box = $('#err'); if (box && $('#dlg').open) box.textContent = 'Não foi possível salvar: '+err.message; else toast('Não foi possível concluir: '+err.message); } finally { state.busy = false; submit.disabled = false; }
 });
 
 applyTheme();
 $('#app').textContent='Verificando sessão…';
-async function start(){ if(cloud){try{const session=await cloud.restore();if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);}}catch(e){cloudMessage='Servidor indisponível. '+e.message;}} await load(); }
+async function start(){ if(cloud){try{const session=await cloud.restore();if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);}}catch(e){cloudMessage='Não foi possível conectar. Tente novamente em instantes.';}} await load(); }
 start().catch(err => { console.error(err); $('#app').textContent = 'Não foi possível carregar os dados.'; });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

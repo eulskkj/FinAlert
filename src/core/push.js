@@ -15,7 +15,7 @@ export async function readPush(cloud){
   if(!supported()){pushState.message='No iPhone, adicione o FinAlert à Tela de Início e abra pelo ícone. Requer iOS 16.4 ou mais recente.';return;}
   const config=await cloud.request('notifications/config');
   pushState.available=config.available;pushState.publicKey=config.publicKey;
-  if(!config.available){pushState.message='Notificações ainda não configuradas no servidor.';return;}
+  if(!config.available){pushState.message='As notificações estão indisponíveis no momento. Tente novamente mais tarde.';return;}
   const reg=await registration(), sub=await reg.pushManager.getSubscription();
   if(sub){
     const status=await cloud.request('notifications/status','POST',{endpoint:sub.endpoint});
@@ -25,7 +25,7 @@ export async function readPush(cloud){
   if(Notification.permission==='denied')pushState.message='Permissão bloqueada. Altere as notificações nas configurações do dispositivo.';
 }
 export async function enablePush(cloud,prefs){
-  if(!supported()||!pushState.ready||!pushState.publicKey)throw Error('Notificações indisponíveis. Abra o aplicativo instalado e tente novamente.');
+  if(!supported()||!pushState.ready||!pushState.publicKey)throw Error('Abra o aplicativo pela tela inicial para ativar as notificações.');
   const result=await Notification.requestPermission();
   if(result!=='granted')throw Error('Permissão para notificações não concedida.');
   const reg=await registration();

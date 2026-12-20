@@ -6,6 +6,6 @@ export function authHtml(mode='login',message='') {
 }
 export function authError(mode, password, confirmation) {
  if(mode!=='login' && password!==confirmation) return 'As senhas não coincidem.';
- if(mode!=='login' && (new TextEncoder().encode(password).length<10 || new TextEncoder().encode(password).length>128)) return 'Use uma senha de 10 a 128 bytes.';
+ if(mode!=='login' && (new TextEncoder().encode(password).length<10 || new TextEncoder().encode(password).length>128)) return 'Escolha uma senha de pelo menos 10 caracteres, sem ultrapassar o limite de tamanho.';
  return '';
 }

@@ -1,5 +1,5 @@
 // Cache offline e notificações. Navegação prefere a versão atual.
-const C = 'finalert-v8.1';
+const C = 'finalert-v8.2';
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const cache = await caches.open(C);
