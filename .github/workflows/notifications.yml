@@ -1,0 +1,35 @@
+name: Lembretes do FinAlert
+on:
+  schedule:
+    - cron: '17 11-23 * * *'
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: finalert-notifications
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verificar compromissos
+        env:
+          CRON_SECRET: ${{ secrets.NOTIFICATION_CRON_SECRET }}
+          APP_URL: ${{ vars.FINALERT_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "Configure NOTIFICATION_CRON_SECRET e FINALERT_URL no GitHub."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if result=$(curl --fail --silent --show-error --max-time 75 \
+                -X POST -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}/internal/notifications/run") &&
+                printf '%s' "$result" | jq -e '(.sent|type=="number") and (.failed|type=="number") and (.skipped|type=="number")' >/dev/null; then
+              printf '%s\n' "$result"
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "Não foi possível executar a verificação."
+          exit 1

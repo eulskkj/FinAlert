@@ -1,3 +1,4 @@
+import { installSchedule, installNotificationApi } from './notifications.js';
 import { saveState } from './repository.js';
 import express from 'express';
 import mysql from 'mysql2/promise';
@@ -27,10 +28,11 @@ const pool = mysql.createPool({
 });
 const app=express(); app.disable('x-powered-by');
 if (hosted) app.set('trust proxy', 1);
-app.use((req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});if(!['GET','HEAD'].includes(req.method)&&!originAllowed(req.get('origin'),origin))return res.status(403).json({message:'Origem não autorizada.'});next();});
+app.use((req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});if(!['GET','HEAD'].includes(req.method)&&!(req.method==='POST'&&req.path==='/internal/notifications/run')&&!originAllowed(req.get('origin'),origin))return res.status(403).json({message:'Origem não autorizada.'});next();});
 app.use(express.json({limit:'2mb'}));
 app.get('/health', (_req,res)=>res.json({ok:true}));
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+installSchedule(app,pool);
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:origin.startsWith('https:'),path:'/api',maxAge:7*86400000};
 const attempts=new Map();
 function throttle(req,res,next){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);const key=req.ip;const v=attempts.get(key)||{count:0,until:now+600000};if(++v.count>12)return res.status(429).json({message:'Muitas tentativas. Aguarde 10 minutos.'});attempts.set(key,v);next();}
@@ -44,10 +46,11 @@ app.post('/api/recover',throttle,wrap(async(req,res)=>{
  if(!emailValid(email)||!passwordValid(password)||typeof code!=='string'||! /^[a-f0-9]{64}$/.test(code))return res.status(400).json({message:'Dados de recuperação inválidos.'});
  const conn=await pool.getConnection();try{await conn.beginTransaction();const [rows]=await conn.execute('SELECT u.id FROM users u JOIN recovery_codes r ON r.user_id=u.id WHERE u.email=? AND r.code_hash=? FOR UPDATE',[email,hashToken(code)]);
  if(!rows.length){await conn.rollback();return res.status(400).json({message:'Dados de recuperação inválidos.'});}
- const id=rows[0].id;await conn.execute('UPDATE users SET password_hash=? WHERE id=?',[await hashPassword(password),id]);await conn.execute('DELETE FROM recovery_codes WHERE user_id=?',[id]);await conn.execute('DELETE FROM sessions WHERE user_id=?',[id]);await conn.commit();res.clearCookie('finalert_session',{...cookieOpts,maxAge:undefined}).json({ok:true});
+ const id=rows[0].id;await conn.execute('UPDATE users SET password_hash=? WHERE id=?',[await hashPassword(password),id]);await conn.execute('DELETE FROM recovery_codes WHERE user_id=?',[id]);await conn.execute('DELETE FROM sessions WHERE user_id=?',[id]);await conn.execute('DELETE FROM push_subscriptions WHERE user_id=?',[id]);await conn.commit();res.clearCookie('finalert_session',{...cookieOpts,maxAge:undefined}).json({ok:true});
  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
 }));
 app.use('/api',wrap(async(req,res,next)=>{const token=sessionToken(req.headers.cookie);if(!token)return res.status(401).json({message:'Entre na sua conta.'});const [rows]=await pool.execute('SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP()',[hashToken(token)]);if(!rows.length)return res.status(401).json({message:'Sessão expirada.'});req.user=rows[0];next();}));
+installNotificationApi(app,pool);
 app.post('/api/recovery-code',throttle,wrap(async(req,res)=>{
  const p=req.body?.password;if(!passwordValid(p))return res.status(400).json({message:'Informe a senha atual.'});
  const [rows]=await pool.execute('SELECT password_hash FROM users WHERE id=?',[req.user.id]);if(!rows.length||!await verifyPassword(p,rows[0].password_hash))return res.status(403).json({message:'Senha incorreta.'});

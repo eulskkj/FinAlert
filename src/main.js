@@ -1,4 +1,5 @@
 import './styles.css';
+import { pushState, readPush, enablePush, disablePush, testPush, pushHtml, detachForeignPush } from './core/push.js';
 import { authHtml, authError } from './ui/auth.js';
 let authMode='login';
 import { Cloud, configured, emptyData, decide, canonical } from './core/cloud.js';
@@ -98,7 +99,7 @@ function histHtml() {
 
 const theme = () => localStorage.getItem('finalert:theme') || 'auto';
 function applyTheme() { document.documentElement.dataset.theme = theme(); }
-function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><section class="panel"><h2>Dados e sincronização</h2><p role="status">${esc(cloudMessage)}</p><p>Seus dados são salvos no MySQL. Exporte um backup antes de restaurar dados ou fechar a aba com alterações pendentes.</p><div class="settings-actions"><button data-act="sync">Sincronizar agora</button><button data-act="pull-cloud">Baixar versão do MySQL</button><button data-act="backup">Exportar backup</button><button data-act="csv">Exportar pagamentos CSV</button><button data-act="restore">Restaurar backup</button><input hidden id="backup-file" type="file" accept=".json,application/json"></div></section><small>FinAlert · v0.7.2</small>`; }
+function settingsHtml() { return `<h1>Ajustes</h1>${cloudHtml()}${pushHtml(esc)}<section class="panel"><h2>Aparência</h2><label>Tema <select id="theme-select">${[['auto','Sistema'],['light','Claro'],['dark','Escuro']].map(([k,v])=>`<option value="${k}" ${theme()===k?'selected':''}>${v}</option>`).join('')}</select></label></section><section class="panel"><h2>Dados e sincronização</h2><p role="status">${esc(cloudMessage)}</p><p>Seus dados são salvos no MySQL. Exporte um backup antes de restaurar dados ou fechar a aba com alterações pendentes.</p><div class="settings-actions"><button data-act="sync">Sincronizar agora</button><button data-act="pull-cloud">Baixar versão do MySQL</button><button data-act="backup">Exportar backup</button><button data-act="csv">Exportar pagamentos CSV</button><button data-act="restore">Restaurar backup</button><input hidden id="backup-file" type="file" accept=".json,application/json"></div></section><small>FinAlert · v0.8.0</small>`; }
 function download(name, content, type) { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 let toastTimer;
 function toast(message) { let el=$('#toast'); if(!el){el=document.createElement('div'); el.id='toast'; el.setAttribute('role','status'); document.body.append(el);} el.textContent=message; el.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,3000); }
@@ -208,7 +209,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'backup') return download('finalert-backup-'+todayISO()+'.json',JSON.stringify(makeBackup(state.raw),null,2),'application/json');
   if (act === 'csv') return download('finalert-pagamentos.csv',csvPayments(state.items),'text/csv;charset=utf-8');
   if (act === 'restore') return $('#backup-file').click();
-  if (act === 'nav') { state.view = id; return render(); }
+  if (act === 'nav') { state.view = id; render(); if(id==='settings'){try{await readPush(cloud);}catch(e){pushState.message=e.message;}if(state.view==='settings')render();}return; }
   if (act === 'filter') { state.filter = id; return render(); }
   if (act === 'day') { state.sel = id; return render(); }
   if (act === 'new') return openForm();
@@ -217,6 +218,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'close') return $('#dlg').close();
   state.busy = true;
   try {
+  if(act==='push-test'||act==='push-disable'){try{await (act==='push-test'?testPush(cloud):disablePush(cloud));}catch(e){pushState.message=e.message;}render();return;}
   if (act === 'sync') { await load(); return; }
   if (act === 'pull-cloud') {
     if (!confirm('Substituir a cópia local pela versão do MySQL? Exporte um backup primeiro.')) return;
@@ -224,7 +226,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'logout') {
     await syncCloud(); if(unsynced){alert('Sincronização pendente. Exporte um backup e resolva o conflito antes de sair.');return;} if (!confirm('Sair da conta?')) return;
-    await cloud.logout(); cloudMessage = "Sessão encerrada.";
+    try{await disablePush(cloud);}catch(e){alert('Não foi possível desativar as notificações deste dispositivo. Verifique a conexão.');return;} await cloud.logout(); cloudMessage = "Sessão encerrada.";
     baselineMemory=null; recoveryCode=''; setScope(null); state.view='dash'; state.query='';state.category='';state.filter='todos';authMode='login'; await load(); return;
   }
   if (act === 'prev' || act === 'next') state.ym = shiftMonth(state.ym, act === 'next' ? 1 : -1);
@@ -284,6 +286,9 @@ document.addEventListener('change', async (e) => {
 
 document.addEventListener('submit', async (e) => {
   const f = e.target.getAttribute('id');
+  if(f==='push-form'){e.preventDefault();if(state.busy||!cloud?.session)return;state.busy=true;const fd=new FormData(e.target);const p={hour:Number(fd.get('hour')),lead:Number(fd.get('lead'))};for(const k of ['closing','upcoming','due','overdue','details'])p[k]=fd.has(k);
+    try{await enablePush(cloud,p);}catch(e){pushState.message=e.message;}finally{state.busy=false;render();}return;}
+
   if(f==='recovery-code-form'||f==='recover-form'){
     e.preventDefault();if(state.busy)return;state.busy=true;const fd=new FormData(e.target);
     if(f==='recover-form'){const error=authError('recover',fd.get('password'),fd.get('confirmPassword'));if(error){state.busy=false;e.target.querySelector('.auth-message').textContent=error;return;}}
@@ -296,7 +301,7 @@ document.addEventListener('submit', async (e) => {
     const submit=e.target.querySelector('[type=submit]');submit.disabled=true;submit.textContent='Aguarde…';
     try {
       const session=await (e.submitter?.value==='signup'?cloud.signup(fd.get('email'),fd.get('password')):cloud.login(fd.get('email'),fd.get('password')));
-      if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await load();}else {cloudMessage='Não foi possível iniciar a sessão.';render();}
+      if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);await load();}else {cloudMessage='Não foi possível iniciar a sessão.';render();}
     }catch(err){cloudMessage=err.message;render();}finally{state.busy=false;} return;
   }
   if (!cloud?.session || (f !== 'f' && f !== 'pf')) return;
@@ -318,7 +323,7 @@ document.addEventListener('submit', async (e) => {
 
 applyTheme();
 $('#app').textContent='Verificando sessão…';
-async function start(){ if(cloud){try{const session=await cloud.restore();if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';}}catch(e){cloudMessage='API local indisponível. '+e.message;}} await load(); }
+async function start(){ if(cloud){try{const session=await cloud.restore();if(session){baselineMemory=null; setScope(session.user.id);state.view='dash';await detachForeignPush(cloud);}}catch(e){cloudMessage='Servidor indisponível. '+e.message;}} await load(); }
 start().catch(err => { console.error(err); $('#app').textContent = 'Não foi possível carregar os dados.'; });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

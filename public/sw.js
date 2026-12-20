@@ -1,5 +1,5 @@
-// Cache offline, sem notificações. Navegação prefere a versão atual.
-const C = 'finalert-v7.3';
+// Cache offline e notificações. Navegação prefere a versão atual.
+const C = 'finalert-v8.0';
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const cache = await caches.open(C);
@@ -32,5 +32,21 @@ self.addEventListener('fetch', e => {
     } catch {
       return await cache.match(r) || (r.mode === 'navigate' && await cache.match(self.registration.scope)) || Response.error();
     }
+  })());
+});
+
+self.addEventListener('push', event=>{
+  let data={};try{data=event.data?.json()||{};}catch{}
+  event.waitUntil(self.registration.showNotification(
+    typeof data.title==='string'?data.title:'FinAlert',
+    {body:typeof data.body==='string'?data.body:'Abra o FinAlert para conferir seus compromissos.',tag:typeof data.tag==='string'?data.tag:'finalert',icon:'icon-192.png',badge:'icon-192.png',data:{url:self.registration.scope}}
+  ));
+});
+self.addEventListener('notificationclick', event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const tabs=await clients.matchAll({type:'window',includeUncontrolled:true});
+    for(const client of tabs){if(client.url.startsWith(self.registration.scope)){await client.focus();return;}}
+    await clients.openWindow(self.registration.scope);
   })());
 });

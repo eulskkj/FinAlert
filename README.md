@@ -1,39 +1,53 @@
-# FinAlert 0.7.2 — MySQL local
-Gerenciador de compromissos financeiros, sem integração bancária. Frontend JavaScript/Vite, API Node.js/Express e MySQL. Notificações em segundo plano e deploy permanecem fora desta versão.
+# FinAlert 0.8.0 — Notificações Web Push
 
-## Instalação ou atualização (Windows / XAMPP)
-1. Instale Node.js 22 LTS. Inicie MySQL no XAMPP; Apache é necessário apenas para phpMyAdmin.
-2. Antes de atualizar, exporte um backup dos dados do aplicativo e do banco. Importe `database/schema.sql` pelo phpMyAdmin. O script cria tabelas faltantes sem apagar as existentes.
-3. Crie um usuário dedicado se ainda não existir (substitua a senha):
-   ```sql
-   CREATE USER 'finalert_app'@'localhost' IDENTIFIED BY 'SUA_SENHA_FORTE';
-   GRANT SELECT, INSERT, UPDATE, DELETE ON finalert.* TO 'finalert_app'@'localhost';
+Organizador de compromissos financeiros sem integração bancária. PWA com Node.js/Express, Vite, TiDB (compatível com MySQL) e Render.
+
+## Atualizar a instalação online existente
+1. Faça backup pelo app e do banco. Extraia este ZIP na pasta principal do projeto, mantendo a pasta .git e o arquivo .env existentes. Não envie .env ao GitHub.
+2. No MySQL Workbench, conexão **FinAlert Cloud**, com usuário administrativo do TiDB, abra e execute `database/notifications.sql`. Ele cria duas tabelas sem apagar dados anteriores: push_subscriptions e push_deliveries. Execute antes de publicar o código. O usuário dedicado do app já tem permissões SELECT, INSERT, UPDATE e DELETE em finalert.*.
+3. No terminal do projeto execute:
+   ```sh
+   npm ci
+   npm test
+   npm run build
+   npx web-push generate-vapid-keys
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
    ```
-4. Copie `.env.example` para `.env` e preencha DB_PASSWORD. Preserve o `.env` antigo ao atualizar, se já configurado. Não compartilhe esse arquivo. Mantenha APP_ORIGIN=http://localhost:5173 e API_PORT=3001 para o proxy padrão.
-5. Na pasta `finalert`, rode `npm install`.
-6. Em dois terminais, rode `npm run api` e `npm run dev`, respectivamente. Abra http://localhost:5173 (não use 127.0.0.1 no navegador).
-7. Na tela inicial, crie uma conta, entre e confirme o status “Salvo no MySQL”. O login é obrigatório. Para importar dados antigos do modo anônimo, exporte um backup na versão anterior e restaure em Ajustes após entrar.
+   Guarde as duas chaves VAPID e o segredo aleatório. Não envie chaves privadas, senhas, inscrições ou segredos no chat, código e GitHub.
+4. Render > finalert > Environment: preserve as variáveis DB existentes e adicione:
+   - VAPID_PUBLIC_KEY: Public Key gerada pelo web-push
+   - VAPID_PRIVATE_KEY: Private Key gerada pelo web-push
+   - VAPID_SUBJECT: mailto:seu-email (um endereço de contato válido)
+   - NOTIFICATION_CRON_SECRET: segredo aleatório de 64 caracteres gerado acima.
+   Mantenha as chaves iguais entre deploys. Trocar as chaves exige desativar e ativar os dispositivos novamente.
+   Build Command: `npm ci --include=dev && npm run build`. Start Command: `node server/index.js`. O health check opcional é /health.
+5. GitHub > repositório finalert > Settings > Secrets and variables > Actions:
+   - Secrets > New repository secret: NOTIFICATION_CRON_SECRET (mesmo segredo do Render)
+   - Variables > New repository variable: FINALERT_URL = https://finalert.onrender.com
+6. Confira `git status` e `git ls-files .env` (este último deve sair vazio). Envie os arquivos atualizados, incluindo a pasta .github:
+   ```sh
+   git add .github database server src public test package.json package-lock.json README.md .env.example
+   git commit -m "Adiciona notificacoes Web Push"
+   git push origin main
+   ```
+7. Aguarde o novo deploy ficar Live. No GitHub, Actions > Lembretes do FinAlert > Run workflow: faça um teste do agendador. O resultado mostra quantidades enviadas, ignoradas e com falha, sem detalhes financeiros.
+8. No iPhone (iOS 16.4+), abra a PWA pelo ícone da tela inicial (Safari > Compartilhar > Adicionar à Tela de Início). Se aparecer a interface antiga, feche e reabra ou atualize. Entre, vá a Ajustes > Notificações, configure e toque em Ativar neste dispositivo. Autorize o sistema e use Testar. Android/desktop compatíveis também podem ativar. Cada dispositivo tem suas próprias preferências. Se a inscrição expirar, desative e reative.
 
-## Recuperação de senha
-Em Ajustes > Conta local > Recuperação de conta, informe sua senha e gere um código. Guarde-o fora do app. Ele é exibido na sessão atual e armazenado no banco apenas como hash. Gerar outro invalida o anterior. Na tela sem login, use “Esqueci minha senha” com e-mail, código e nova senha. O código é consumido e todas as sessões anteriores são revogadas. Não há envio de e-mails nem verificação de endereço de e-mail nesta versão local; sem código, não há recuperação autônoma.
+## Como funcionam os lembretes
+- Fechamento pela data **prevista cadastrada**, não pela fatura real de um banco.
+- Antecedência de 1, 2, 3, 5 ou 7 dias; vencimento no dia; atraso no dia seguinte; opções independentes.
+- Um resumo por dispositivo/dia, a partir do horário escolhido (08h–20h, Brasília), em vez de uma notificação por conta.
+- Contas pagas e ocorrências canceladas são ignoradas com base nos dados sincronizados. Pagamentos parciais não suprimem contas pendentes. Recorrências faltantes são calculadas para os avisos.
+- Por padrão, o resumo não revela nomes de contas nem valores na tela bloqueada. Mostrar nomes é opcional.
+- Sair da conta desativa a inscrição do dispositivo; redefinir a senha revoga inscrições da conta. O envio do teste é limitado a um por minuto por conta.
+- O agendador GitHub Actions verifica às xx:17 entre 08h e 21h de Brasília. Faz até três tentativas por execução para lidar com o despertar do Render. O endpoint exige o segredo em Authorization. Não há segredo na URL nem credenciais do banco no GitHub.
+- O banco registra um envio por dispositivo/dia; falhas confirmadas liberam uma tentativa posterior; a entrega exatamente uma vez não é garantida se a conexão cair após o serviço push aceitar um envio. O tag de notificação agrupa o resumo. Se a entrega falhar, a próxima execução tenta de novo no mesmo dia.
+- Web Push, Render Free e GitHub Actions não garantem horários exatos nem entrega. Jobs agendados podem atrasar ou ser descartados e, em repositório público, podem ser suspensos após 60 dias sem atividade. Repositórios privados consomem minutos da franquia. Acompanhe Actions e uso do Render. Não use como único lembrete para obrigações críticas.
+- Notificações não funcionam sem autorização, se o sistema bloquear, com chaves inválidas, inscrição expirada ou serviços indisponíveis. O teste confirma aceitação pelo serviço push; verifique a entrega no dispositivo.
 
-## Dados e segurança
-- `financial_state` continua sendo a fonte de sincronização versionada. `commitments`, `occurrences` e `payments` são projeções relacionais atualizadas na mesma transação, com chaves estrangeiras, unicidade e isolamento por usuário. Em instalações antigas as projeções são preenchidas na próxima gravação bem-sucedida. A migração para uma fonte exclusivamente relacional ainda não foi realizada.
-- Senhas com scrypt e salt, cookies HttpOnly/SameSite, sessões revogáveis, consultas parametrizadas, validação de origem, limite de tentativas em memória, validação de backup e pagamentos no servidor.
-- Contas autenticadas mantêm os dados da sessão na memória da aba, não em armazenamento persistente do navegador. Caches legados são removidos após sincronização bem-sucedida. Se a conexão falhar, exporte backup antes de fechar a aba: alterações não sincronizadas em memória podem ser perdidas. O painel não é exibido sem login; os dados anônimos anteriores são preservados, mas não são carregados automaticamente.
-- Categorias personalizadas são cadastradas no formulário de compromisso e reaparecem nos filtros e no cadastro enquanto referenciadas por compromissos ou ocorrências.
-- O Service Worker não armazena respostas da API. A API escuta apenas no loopback. Antes de publicar, será necessário configurar HTTPS, rever limites de acesso, gestão de sessões, políticas de segurança e executar testes integrados.
+## Desenvolvimento
+Use o .env com o TiDB, nunca um banco local sem TLS. `npm run api` e `npm run dev` permitem testar o app local com banco online; o Service Worker só é registrado em build de produção. `npm run build` cria dist. O servidor publicado serve dist e /api no mesmo domínio.
+A autenticação usa scrypt, sessões HttpOnly e validação de origem. Dados financeiros ficam no banco; o frontend guarda os dados autenticados em memória na sessão. Exporte um backup antes de fechar a aba com mudanças não sincronizadas. Não há e-mail de recuperação: gere um código único em Ajustes e guarde-o.
 
-## Comandos e verificação
-- `npm test` — testes automatizados.
-- `npm run build` — compilação frontend.
-- `npm run api` — servidor local.
-- `npm run dev` — interface local.
-
-Testes unitários e de transação simulada aprovados; sintaxe dos módulos verificada. O ambiente de revisão não tinha Vite nem MySQL ativo. A tentativa de teste no Chromium foi bloqueada pela política do ambiente. Build, navegação, conexão MySQL real, recuperação de conta ponta a ponta e teste no iPhone permanecem pendentes. Não houve deploy.
-
-## Correção 0.7.2
-O cadastro gera ocorrências antes da gravação no MySQL. Após um novo cadastro, a lista abre no mês correspondente sem filtros. Falhas de sincronização são apresentadas explicitamente. Se faltar tabela, importe o schema sem apagar o banco. Preserve o .env existente.
-
-### v0.7.3
-Corrige o conflito entre o campo oculto `id` e a propriedade DOM `form.id`, que impedia o despacho dos formulários de cadastro e pagamento. O campo agora se chama `recordId`; o evento lê o atributo `id` explicitamente. Não há alteração de schema. Testes unitários e de regressão estática executados; teste visual automatizado bloqueado pelo ambiente, MySQL real não testado.
+## Validação desta versão
+55 testes automatizados (incluindo regras de avisos e simulação de deduplicação), build de produção e auditoria de dependências de produção. O envio Web Push real, migração TiDB e novo deploy precisam ser verificados pelo usuário; ainda não foram executados por esta revisão.

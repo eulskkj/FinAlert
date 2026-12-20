@@ -5,7 +5,7 @@ export const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'
 export function decide(local,baseline,remoteRevision){if(canonical(local)===canonical(baseline.data))return 'pull';return remoteRevision===baseline.revision?'push':'conflict';}
 export class Cloud {
  constructor(fetcher=(...args)=>globalThis.fetch(...args)){this.fetcher=fetcher;this.session=null;}
- async request(path,method='GET',body){const r=await this.fetcher('/api/'+path,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});let d;try{d=await r.json();}catch{throw Error('API local indisponível. Inicie o servidor.');}if(!r.ok){const e=Error(d.message||'Falha na API local.');e.status=r.status;throw e;}return d;}
+ async request(path,method='GET',body){const r=await this.fetcher('/api/'+path,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});let d;try{d=await r.json();}catch{throw Error('Servidor indisponível. Tente novamente em instantes.');}if(!r.ok){const e=Error(d.message||'Falha no servidor.');e.status=r.status;throw e;}return d;}
  async login(email,password){return this.session=await this.request('login','POST',{email,password});}
  async signup(email,password){return this.session=await this.request('signup','POST',{email,password});}
  async restore(){try{return this.session=await this.request('session');}catch(e){if(e.status===401)return null;throw e;}}
