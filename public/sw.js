@@ -1,5 +1,5 @@
 // Cache offline e notificações. Navegação prefere a versão atual.
-const C = 'finalert-v8.3';
+const C = 'finalert-v8.3-password-eye';
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const cache = await caches.open(C);

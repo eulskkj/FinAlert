@@ -1,6 +1,6 @@
 import './styles.css';
 import { pushState, readPush, enablePush, disablePush, testPush, pushHtml, detachForeignPush } from './core/push.js';
-import { authHtml, authError } from './ui/auth.js';
+import { authHtml, authError, passwordField, togglePassword } from './ui/auth.js';
 let authMode='login';
 import { Cloud, configured, emptyData, decide, canonical } from './core/cloud.js';
 const cloud = configured ? new Cloud() : null;
@@ -30,7 +30,7 @@ async function syncCloud() {
 }
 function cloudHtml(){
   return `<section class="panel"><h2>Minha conta</h2><p>${esc(cloud.session.user.email||'Conta conectada')}</p>
-  <details ${recoveryCode||cloudMessage?'open':''}><summary>Segurança e recuperação</summary><p>Gere um código de recuperação e guarde-o em um lugar seguro. Gerar outro invalida o anterior.</p><form id="recovery-code-form"><label>Senha atual<input name="password" type="password" required autocomplete="current-password"></label><button>Gerar código</button></form>${cloudMessage?`<p role="status">${esc(cloudMessage)}</p>`:''}${recoveryCode?`<p role="status" class="recovery-code">${esc(recoveryCode)}</p>`:''}</details>
+  <details ${recoveryCode||cloudMessage?'open':''}><summary>Segurança e recuperação</summary><p>Gere um código de recuperação e guarde-o em um lugar seguro. Gerar outro invalida o anterior.</p><form id="recovery-code-form">${passwordField({label:'Senha atual'})}<button>Gerar código</button></form>${cloudMessage?`<p role="status">${esc(cloudMessage)}</p>`:''}${recoveryCode?`<p role="status" class="recovery-code">${esc(recoveryCode)}</p>`:''}</details>
   <details><summary>Cópia de segurança</summary><div class="settings-actions"><button data-act="backup">Salvar uma cópia</button><button data-act="restore">Restaurar uma cópia</button><button data-act="csv">Exportar pagamentos</button><input hidden id="backup-file" type="file" accept=".json,application/json"></div></details>
   <div class="settings-actions"><button class="danger" data-act="logout">Sair da conta</button></div></section>`;
 }
@@ -218,6 +218,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const { act, id } = b.dataset, item = state.items.find((x) => x.id === id);
+  if (act === 'toggle-password') return togglePassword(b);
   if (state.busy) return;
   if (act === 'auth-mode' && !cloud?.session) {authMode=id;cloudMessage='';render();return;}
   if (!cloud?.session) return;

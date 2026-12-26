@@ -97,3 +97,13 @@ button,input,select,textarea{scroll-margin:16px}
 
 .push-check { display:flex; align-items:center; gap:.6rem; margin:.5rem 0; }
 .push-check input { width:auto; margin:0; }
+
+/* Visibilidade da senha: botão independente do envio do formulário. */
+.password-entry{position:relative}
+form .password-field label{margin-bottom:.2rem}
+.auth-card .password-entry{margin-top:.4rem}
+form .password-entry input{padding-right:3.25rem}
+.password-toggle{position:absolute;inset-inline-end:3px;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;padding:0;color:var(--mu);border-radius:9px}
+.password-toggle:hover{color:var(--tx)}
+.password-toggle:focus-visible{outline-offset:-3px}
+.password-entry input::-ms-reveal{display:none}
